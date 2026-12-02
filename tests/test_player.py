@@ -116,6 +116,21 @@ class SplitChunksTests(unittest.TestCase):
             ("play", "Second answer."),
         ])
 
+    def test_drain_continues_in_sequence_after_previous(self):
+        ze.clear_queue()
+        items = [{"text": t, "voice": "", "origin": "Read aloud"} for t in ("A.", "B.", "C.")]
+        ze.save_history({"items": items, "cursor": 1})
+        with mock.patch.object(ze, "detect_origin", return_value="test"):
+            ze.enqueue("D.", "voice")
+        ze.set_nav("prev")
+        played = []
+        with mock.patch.object(ze, "ensure_overlay"), \
+             mock.patch.object(ze, "is_muted", return_value=False), \
+             mock.patch.object(ze, "play_item", side_effect=lambda item, cfg: played.append(item["text"])), \
+             mock.patch.object(ze, "wait_answer_gap"):
+            ze.drain()
+        self.assertEqual(played, ["A.", "B.", "C.", "D."])
+
 
 class EngineTests(unittest.TestCase):
     def test_named_engines_are_kept(self):

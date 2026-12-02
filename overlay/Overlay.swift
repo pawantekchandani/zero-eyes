@@ -390,6 +390,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var expandedViews: [NSView] = []
     private var collapsed = UserDefaults.standard.bool(forKey: "overlayCollapsed")
     private var permanentlyMinimized = UserDefaults.standard.bool(forKey: "overlayPermanentlyMinimized")
+    private let launchedAt = Date()
 
     private let expandedSize = NSSize(width: 436, height: 128)
     private let collapsedSize = NSSize(width: 96, height: 40)
@@ -912,10 +913,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showPanel()
+        return true
+    }
+
+    // Cmd+Tab (or any activation) brings a hidden bar back. A launch while
+    // permanently minimized stays hidden.
+    func applicationDidBecomeActive(_ notification: Notification) {
+        if permanentlyMinimized && Date().timeIntervalSince(launchedAt) < 2 { return }
+        showPanel()
+    }
+
+    private func showPanel() {
         if panel.isMiniaturized { panel.deminiaturize(nil) }
         render(PlayerState.read())
         panel.orderFrontRegardless()
-        return true
     }
 
     @objc private func togglePermanentlyMinimized() {
@@ -961,6 +973,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         quitItem.target = self
         menu.addItem(quitItem)
 
+        // The panel never activates the app, and a menu opened by an inactive
+        // app can close at once. Activate first so the menu always stays open.
+        NSApp.activate(ignoringOtherApps: true)
         let y = closeButton.isFlipped ? closeButton.bounds.height + 4 : -4
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: y), in: closeButton)
     }

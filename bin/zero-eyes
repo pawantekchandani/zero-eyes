@@ -74,6 +74,7 @@ AUDIO_BINARY = os.path.join(OVERLAY_APP, "Contents", "MacOS", "ZeroEyesAudio")
 PART_GAP = 0.12
 # Distinct pause between two completely different answers in the queue.
 ANSWER_GAP = 1.0
+EDGE_ATTEMPTS = 3
 
 def ensure_state_dir():
     """State is per-user and private: create it mode 700 before first write."""
@@ -961,8 +962,12 @@ def drain():
     debug(f"worker {os.getpid()} start waiting={queue_size()}")
 
     try:
+        auto_next = False
         while True:
             nav = take_nav()
+            if nav is None and auto_next:
+                nav = "next"  # a replayed answer ended: carry on in sequence
+            auto_next = False
             history = None
             if nav in ("prev", "next", "replay"):
                 history = load_history()
@@ -981,8 +986,12 @@ def drain():
                         debug(f"worker {os.getpid()} {nav} ({item['text'][:40]!r})")
                         play_item(item, cfg)
                         clear_now()
-                        if peek_next() is not None and not os.path.exists(NAV_FILE):
-                            wait_answer_gap()
+                        if not os.path.exists(NAV_FILE) and not is_muted():
+                            # Move on: the later history item, or else the queue.
+                            auto_next = True
+                            if (history["cursor"] + 1 < len(history["items"])
+                                    or peek_next() is not None):
+                                wait_answer_gap()
                         continue
                 elif nav != "next":
                     continue
@@ -1454,7 +1463,21 @@ async def speak_text(text: str, voice: str, rate: str, volume: str, pitch: str,
             return v
 
         async def synth(t, v, r, out):
-            await edge_tts.Communicate(t, v, rate=r, volume=volume, pitch=pitch).save(out)
+            # Edge often drops a request (NoAudioReceived); retry before giving up.
+            for attempt in range(EDGE_ATTEMPTS):
+                try:
+                    await edge_tts.Communicate(t, v, rate=r, volume=volume, pitch=pitch).save(out)
+                    if os.path.exists(out) and os.path.getsize(out) > 0:
+                        return
+                    err = RuntimeError("edge returned no audio")
+                except Exception as e:
+                    err = e
+                debug(f"edge attempt {attempt + 1} failed: {err!r}")
+                if attempt + 1 < EDGE_ATTEMPTS and not _should_abort():
+                    await asyncio.sleep(0.3)
+                else:
+                    break
+            raise err
     elif engine == "piper":
         ext = "wav"
 
