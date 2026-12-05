@@ -11,6 +11,12 @@ import Foundation
 
 setbuf(stdout, nil)
 
+// The Antigravity watcher is a launchd "Background" job, and that policy is
+// inherited by the worker and by this helper. Under it CoreAudio's real-time
+// IO thread runs at background priority and skips cycles ("skipping cycle due
+// to overload"), which breaks words mid-sound. Leave the background policy.
+setpriority(PRIO_DARWIN_PROCESS, 0, 0)
+
 let engine = AVAudioEngine()
 let player = AVAudioPlayerNode()
 engine.attach(player)
