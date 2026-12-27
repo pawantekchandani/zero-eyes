@@ -16,8 +16,10 @@
   <true/>
   <key>ThrottleInterval</key>
   <integer>30</integer>
+  <!-- The player it starts inherits this. "Background" makes the voice break
+       when the Mac is busy. -->
   <key>ProcessType</key>
-  <string>Background</string>
+  <string>Interactive</string>
   <key>LimitLoadToSessionType</key>
   <string>Aqua</string>
 </dict>

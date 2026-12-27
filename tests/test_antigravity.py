@@ -74,6 +74,14 @@ class AntigravityTest(unittest.TestCase):
         self.assertIsNone(ag.final_text(payload(15, 3, tool=True)))
         self.assertIsNone(ag.final_text(b"\xff\xff"))
 
+    def test_skips_verification_proof(self):
+        proof = "### 🔍 Empirical Verification Proof\n| Item | Status |\n|---|---|\n| a | ok |"
+        self.assertEqual(
+            ag.final_text(payload(15, 3, text=f"Fixed it.\n\n{proof}\n\nMore.")), "Fixed it.")
+        self.assertIsNone(ag.final_text(payload(15, 3, text=proof)))
+        mention = "I added the Empirical Verification Proof section.\nDone."
+        self.assertEqual(ag.final_text(payload(15, 3, text=mention)), mention)
+
     def test_speaks_only_new_final_answers(self):
         path, db = self.db()
         self.add(db, 0, 14, 3)

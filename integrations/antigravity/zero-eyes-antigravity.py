@@ -27,6 +27,7 @@ Antigravity's files.
     zero-eyes-antigravity --once     # one pass, print what would be spoken
 """
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -38,6 +39,11 @@ ORIGIN = "Antigravity"
 INTERVAL = 3.0
 
 REPLY, DONE = 15, 3
+
+# The heading of the proof table that closes an answer. It and everything below
+# it are not spoken.
+PROOF = re.compile(r"^[ \t#*]*(?:🔍\s*)?Empirical Verification Proof[ \t:*]*$",
+                   re.IGNORECASE | re.MULTILINE)
 
 
 def _varint(buf, i):
@@ -92,7 +98,7 @@ def final_text(payload):
     if not text:
         return None
     try:
-        return text.decode("utf-8").strip() or None
+        return PROOF.split(text.decode("utf-8"), maxsplit=1)[0].strip() or None
     except UnicodeDecodeError:
         return None
 

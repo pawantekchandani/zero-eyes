@@ -11,10 +11,11 @@ import Foundation
 
 setbuf(stdout, nil)
 
-// The Antigravity watcher is a launchd "Background" job, and that policy is
-// inherited by the worker and by this helper. Under it CoreAudio's real-time
-// IO thread runs at background priority and skips cycles ("skipping cycle due
-// to overload"), which breaks words mid-sound. Leave the background policy.
+// A caller's background policy is inherited by the worker and by this helper.
+// Under it CoreAudio's real-time IO thread runs at background priority and skips
+// cycles ("skipping cycle due to overload"), which breaks words mid-sound. This
+// call leaves that policy, but it cannot undo a launchd "Background"
+// ProcessType, so launchd jobs that speak must be "Interactive".
 setpriority(PRIO_DARWIN_PROCESS, 0, 0)
 
 let engine = AVAudioEngine()
