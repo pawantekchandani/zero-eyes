@@ -64,6 +64,14 @@ class CleanTextTests(unittest.TestCase):
         ):
             self.assertEqual(ze.clean_text_for_speech(text), spoken)
 
+    def test_dollar_amounts_are_not_formulas(self):
+        for text in ("It costs $5 to $10 per month", "$5/$10", "Pay $20, save $3.50.", "$HOME/$USER"):
+            self.assertEqual(ze.clean_text_for_speech(text), text)
+
+    def test_inline_math_is_a_formula(self):
+        for text in ("$x$", "$2x + 1$", "$E = mc^2$", "$$a + b$$"):
+            self.assertEqual(ze.clean_text_for_speech(f"So {text} holds"), "So formula holds")
+
     def test_other_numbers_stay_as_digits(self):
         for text in ("450 in 2026", "1,420,771", "0012345678", "v1234567", "0.12345678",
                      "1234567.8.9", "कुल 13963636 रुपये"):
