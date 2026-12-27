@@ -138,7 +138,7 @@ a rebuild macOS may ask again.
 ## Features
 
 - **Tables are read aloud.** Each row is spoken as `Header: value, Header: value.`, between "Table." and "End of table.", instead of being skipped.
-- **Clean spoken output.** Strips markdown syntax, code blocks, git commit hashes/ranges, and repeated diff or divider symbols (`+++---`, `===`, `---`) before reading aloud.
+- **Clean spoken output.** Strips markdown syntax, code blocks, git commit hashes/ranges, and repeated diff or divider symbols (`+++---`, `===`, `---`), arrows, bullets, emoji and the symbols `\`, `~`, `^`, `=` and `_` before reading aloud. Long numbers such as `1420771` or `12,34,567` are read as one full number, not digit by digit.
 - **Fast start & natural Edge intonation.** Local engines split into a short 160-character first part then 250-character parts so sound starts fast; `ENGINE="edge"` groups **4 sentences per part** (smaller final chunk) to keep Microsoft Edge's modulation natural.
 - **Crisp 0.2 s gap between parts.** On macOS, a persistent `AVFoundation` audio helper (`ZeroEyesAudio`) trims leading/trailing TTS silence and plays parts back-to-back with a ~0.2 s pause instead of re-opening audio per part.
 - **Jump by sentence.** A stepped seek slider in the overlay (and `zero-eyes --seek N`) lets you jump forward or back across parts of the current answer; a paused answer stays paused at the new part.
@@ -184,7 +184,7 @@ Per-session rules (speak only certain roles, mute a session) are configuration, 
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `ENGINE` | `apple` | `apple` = the Mac's own voices, offline (`auto` means the same); `edge` = Edge voices only; `say` = `say` speaks directly |
+| `ENGINE` | `apple` | `apple` = the Mac's own voices, offline (`auto` means the same); `edge` = Edge voices only; `phonon` = [Phonon 31M](https://huggingface.co/gradium/phonon-31m-en), offline, English, needs `uv tool install ptts`; `say` = `say` speaks directly |
 | `APPLE_VOICE` | empty | Apple voice name or identifier; empty = the best installed English voice (Premium, then Enhanced, then the system voice) |
 | `VOICE` | `en-IN-PrabhatNeural` | Edge voice; `edge-tts --list-voices` shows all |
 | `RATE` | `+0%` | speaking rate, for every engine |

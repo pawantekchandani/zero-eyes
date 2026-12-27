@@ -240,6 +240,12 @@ check_engine() {
       missing engine "ENGINE=\"edge\" but edge-tts is not importable by ${py:-the player's python}" \
         "${py:-python3} -m pip install edge-tts && $SETUP --only player"
     fi
+  elif [[ "$engine" == "phonon" ]]; then
+    if command -v ptts >/dev/null 2>&1 || [[ -x "$HOME/.local/bin/ptts" ]]; then
+      ok engine "phonon"
+    else
+      missing engine "ENGINE=\"phonon\" but ptts is not installed" "uv tool install ptts"
+    fi
   elif [[ "$engine" == "say" ]]; then
     ok engine "say"
   else

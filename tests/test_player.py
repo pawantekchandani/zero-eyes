@@ -32,6 +32,43 @@ class CleanTextTests(unittest.TestCase):
         self.assertEqual(ze.clean_text_for_speech("***"), "")
         self.assertEqual(ze.clean_text_for_speech(""), "")
 
+    def test_strips_unspoken_symbols(self):
+        self.assertEqual(ze.clean_text_for_speech("a → b • x = 5 ~ y ^ z \\ w"),
+                         "a b x 5 y z w")
+        self.assertEqual(ze.clean_text_for_speech("Done ✅ ship 👨‍💻 it ⚠️ now"),
+                         "Done ship it now")
+        self.assertEqual(ze.clean_text_for_speech("→ ✅"), "")
+
+    def test_keeps_symbols_that_carry_meaning(self):
+        text = "50% of R&D at docs/apps.md for @pawan"
+        self.assertEqual(ze.clean_text_for_speech(text), text)
+
+    def test_keeps_devanagari_joiner(self):
+        text = "क्\u200dष ठीक है"
+        self.assertEqual(ze.clean_text_for_speech(text), text)
+
+    def test_snake_case_keeps_words_apart_and_bold_is_stripped(self):
+        self.assertEqual(ze.clean_text_for_speech("foo_bar **bold** and _italic_ __strong__"),
+                         "foo bar bold and italic strong")
+        self.assertEqual(ze.clean_text_for_speech("**use my_var** and ***both***"),
+                         "use my var and both")
+
+    def test_long_numbers_are_read_in_full(self):
+        for text, spoken in (
+            ("1420771 rows.", "one million four hundred twenty thousand seven hundred seventy one rows."),
+            ("1_000_000", "one million"),
+            ("12,34,567", "twelve lakh thirty four thousand five hundred sixty seven"),
+            ("1,00,00,000", "one crore"),
+            ("₹1,00,000", "one lakh rupees"),
+            ("$2000000.50", "two million point five zero dollars"),
+        ):
+            self.assertEqual(ze.clean_text_for_speech(text), spoken)
+
+    def test_other_numbers_stay_as_digits(self):
+        for text in ("450 in 2026", "1,420,771", "0012345678", "v1234567", "0.12345678",
+                     "1234567.8.9", "कुल 13963636 रुपये"):
+            self.assertEqual(ze.clean_text_for_speech(text), text)
+
     def test_strips_repeated_diff_and_divider_symbols(self):
         diff = "`README.md | 29 +++++++++++++++++++-----------`; clean working tree"
         cleaned = ze.clean_text_for_speech(diff)
@@ -52,7 +89,7 @@ class CleanTextTests(unittest.TestCase):
         self.assertIn("main", cleaned)
         # Keep pure words (only a-f), pure numbers, and 0x hex literals intact
         self.assertEqual(ze.clean_text_for_speech("defaced 1000000 0xdeadbeef"),
-                         "defaced 1000000 0xdeadbeef")
+                         "defaced one million 0xdeadbeef")
 
 
 class TableTests(unittest.TestCase):
@@ -134,13 +171,23 @@ class SplitChunksTests(unittest.TestCase):
 
 class EngineTests(unittest.TestCase):
     def test_named_engines_are_kept(self):
-        for engine in ("apple", "edge", "say"):
+        for engine in ("apple", "edge", "say", "phonon"):
             self.assertEqual(ze.resolve_engine(engine, "darwin"), engine)
         self.assertEqual(ze.resolve_engine(" Edge ", "darwin"), "edge")
 
     def test_auto_empty_and_unknown_mean_apple(self):
         for value in ("auto", "", None, "bogus", "piper", "espeak"):
             self.assertEqual(ze.resolve_engine(value, "darwin", piper_ready=True), "apple")
+
+    def test_phonon_synth_args(self):
+        self.assertEqual(ze.phonon_synth_args("ptts", "Easton", "+20%", "-hi", "o.wav"),
+                         ["ptts", "--model", ze.PHONON_MODEL, "--lang", "en", "--quant", "q8",
+                          "--voice", "Easton", "-c", "duration_delta=-0.33", "-o", "o.wav", "--", "-hi"])
+
+    def test_phonon_speed_is_clamped(self):
+        self.assertEqual(ze.phonon_duration_delta("+0%"), 0)
+        self.assertEqual(ze.phonon_duration_delta("+100%"), -0.5)
+        self.assertEqual(ze.phonon_duration_delta("-50%"), 0.5)
 
     def test_default_engine_is_apple(self):
         with mock.patch.object(ze, "CONFIG_FILE", os.path.join(_STATE, "no-config")), \

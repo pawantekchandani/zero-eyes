@@ -106,6 +106,8 @@ def load_config():
         "REPLY_SILENCE": "2",
         # Linux: path to a piper voice model (.onnx); empty means espeak-ng.
         "PIPER_MODEL": "",
+        # macOS, ENGINE="phonon": a Phonon voice name (`ptts --list-voices`).
+        "PHONON_VOICE": "Easton",
     }
     if os.path.exists(CONFIG_FILE):
         try:
@@ -925,6 +927,7 @@ def play_item(item, cfg):
             cfg.get("ENGINE", "apple"),
             cfg.get("APPLE_VOICE", ""),
             piper_model_path(cfg),
+            cfg.get("PHONON_VOICE", ""),
         ))
     except Exception:
         pass
@@ -1015,6 +1018,55 @@ def drain():
         lock.close()
         debug(f"worker {os.getpid()} exit waiting={queue_size()}")
 
+# Symbols a voice would name aloud although they carry no meaning in speech:
+# \ ~ ^ = _, arrows, bullets and shapes, and emoji. A zero-width joiner goes only
+# as part of an emoji, because Devanagari text needs it.
+_EMOJI = '\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\u231A\u231B\u23E9-\u23FA'
+_UNSPOKEN_SYMBOLS = re.compile(
+    rf'[{_EMOJI}][{_EMOJI}\uFE0F\u200D]*'
+    r'|[\\~^=_\u2190-\u21FF\u2022\u2023\u2043\u25A0-\u25FF\uFE0F\u20E3]+')
+
+_ONES = ("zero one two three four five six seven eight nine ten eleven twelve thirteen "
+         "fourteen fifteen sixteen seventeen eighteen nineteen").split()
+_TENS = "_ _ twenty thirty forty fifty sixty seventy eighty ninety".split()
+_SCALES = ((10**15, "quadrillion"), (10**12, "trillion"), (10**9, "billion"),
+           (10**6, "million"), (1000, "thousand"), (100, "hundred"))
+_INDIAN_SCALES = ((10**7, "crore"), (10**5, "lakh"), (1000, "thousand"), (100, "hundred"))
+_CURRENCIES = {"$": "dollars", "₹": "rupees", "€": "euros", "£": "pounds"}
+# Whole numbers that voices read digit by digit: 7 to 18 digits without commas,
+# and Indian grouping (12,34,567). Not a leading zero, a version or part of a word.
+_LONG_NUMBER = re.compile(
+    r'([$₹€£]\s?)?(?<![\w.,])([1-9][0-9]{6,17}|[1-9][0-9]?(?:,[0-9]{2})+,[0-9]{3})'
+    r'(?:\.([0-9]+))?(?!\w|[.,][0-9])')
+
+def number_words(value: int, scales=_SCALES) -> str:
+    """1420771 -> "one million four hundred twenty thousand ..."."""
+    if value < 20:
+        return _ONES[value]
+    if value < 100:
+        tens, ones = divmod(value, 10)
+        return _TENS[tens] + (" " + _ONES[ones] if ones else "")
+    size, name = next(scale for scale in scales if value >= scale[0])
+    count, rest = divmod(value, size)
+    words = f"{number_words(count, scales)} {name}"
+    return f"{words} {number_words(rest, scales)}" if rest else words
+
+def speak_long_numbers(text: str) -> str:
+    """Writes long numbers so that every voice reads one full number. Hindi
+    text keeps its digits, because its voices already read them in full."""
+    if has_devanagari(text):
+        return text
+
+    def spoken(m):
+        currency, whole, decimals = m.groups()
+        words = number_words(int(whole.replace(",", "")),
+                             _INDIAN_SCALES if "," in whole else _SCALES)
+        if decimals:
+            words += " point " + " ".join(_ONES[int(d)] for d in decimals)
+        return f"{words} {_CURRENCIES[currency.strip()]}" if currency else words
+
+    return _LONG_NUMBER.sub(spoken, text)
+
 def clean_text_for_speech(text: str) -> str:
     """Sanitizes text, removing markdown and raw code syntax that causes TTS errors."""
     if not text:
@@ -1051,7 +1103,8 @@ def clean_text_for_speech(text: str) -> str:
     text = re.sub(r'\$\$[\s\S]*?\$\$', ' formula ', text)
     text = re.sub(r'\$[^$\n]+\$', ' formula ', text)
     # Strip bold / italic markers
-    text = re.sub(r'[*_]{1,3}([^*_]+)[*_]{1,3}', r'\1', text)
+    text = re.sub(r'(\*{1,3})(?=\S)([^*]+)(?<=\S)\1', r'\2', text)
+    text = re.sub(r'(?<!\w)(_{1,3})(?=\S)(.+?)(?<=\S)\1(?!\w)', r'\2', text)
     # Strip git commit ranges (e.g. 81b8151..3ffe654), parenthesized hashes,
     # bracketed `[branch <hash>]`, and standalone 7-40 char mixed hex hashes
     # (keeping pure English words like "defaced" and pure decimal numbers).
@@ -1060,7 +1113,7 @@ def clean_text_for_speech(text: str) -> str:
     text = re.sub(r'(\[[\w./-]+\s+)[0-9a-f]{7,40}(\])', r'\1\2', text)
     text = re.sub(r'(?<![0-9a-zA-Z_])(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}(?![0-9a-zA-Z_])', ' ', text)
     # Strip repeated diff/divider symbol runs (e.g. +++---, ===, ---, box lines)
-    # while keeping 1-2 char tokens like +10%, C++, --flag, or ==.
+    # while keeping 1-2 char tokens like +10%, C++, or --flag.
     text = re.sub(r'[+\-=_*~#|]{3,}|[\u2500-\u257f]+', ' ', text)
     # Clean remaining pipe separators and symbol artifacts
     text = re.sub(r'\s*\|\s*', ', ', text)
@@ -1081,6 +1134,11 @@ def clean_text_for_speech(text: str) -> str:
     }
     if text in symbol_replacements:
         return symbol_replacements[text]
+
+    # 1_000_000 is one number, so join it before "_" becomes a space.
+    text = re.sub(r'(?<=[0-9])_(?=[0-9]{3}(?![0-9]))', '', text)
+    text = re.sub(r'\s+', ' ', _UNSPOKEN_SYMBOLS.sub(' ', text)).strip()
+    text = speak_long_numbers(text)
 
     if not re.search(r'[\w\u0900-\u097F]', text):
         return ""
@@ -1130,7 +1188,7 @@ def select_voice(text: str, default_voice: str, hindi_voice: str = "hi-IN-Madhur
         return hindi_voice
     return default_voice
 
-ENGINES = ("apple", "edge", "say")
+ENGINES = ("apple", "edge", "say", "phonon")
 
 def resolve_engine(value: str, platform=None, piper_ready: bool = False) -> str:
     """The engine to use for a configured ENGINE value.
@@ -1156,6 +1214,28 @@ def piper_model_path(cfg) -> str:
 def piper_ready(model: str, which=shutil.which) -> bool:
     """True when the piper binary is on PATH and the voice model exists."""
     return bool(model and os.path.isfile(model) and which("piper"))
+
+PHONON_MODEL = "hf://gradium/phonon-31m-en"
+
+def phonon_binary(which=shutil.which):
+    """The `ptts` command, or None. Hooks run with a minimal PATH, so the
+    folder where `uv tool install` puts it is checked too."""
+    local = os.path.expanduser("~/.local/bin/ptts")
+    return which("ptts") or (local if os.access(local, os.X_OK) else None)
+
+def phonon_duration_delta(rate: str) -> float:
+    """Edge's +N% as Phonon's duration_delta (negative is faster). Measured:
+    -0.5 is about 1.3x and 0.5 about 0.85x; past those it stops changing."""
+    percent = rate_percent(rate) or 0
+    return round(max(-0.5, min(0.5, -percent / 60)), 2)
+
+def phonon_synth_args(binary: str, voice: str, rate: str, text: str, out_path: str):
+    """`ptts` command line that writes one part to a WAV file. It does not read
+    stdin; "--" keeps text that starts with "-" from being read as an option."""
+    args = [binary, "--model", PHONON_MODEL, "--lang", "en", "--quant", "q8"]
+    if voice:
+        args += ["--voice", voice]
+    return args + ["-c", f"duration_delta={phonon_duration_delta(rate)}", "-o", out_path, "--", text]
 
 def espeak_binary(which=shutil.which):
     """espeak-ng, else the older espeak, else None."""
@@ -1435,12 +1515,16 @@ async def _run_synth(argv, text):
         raise RuntimeError(f"{argv[0]} exited {proc.returncode}")
 
 async def speak_text(text: str, voice: str, rate: str, volume: str, pitch: str,
-                     engine: str = "apple", apple_voice: str = "", piper_model: str = ""):
-    """Make audio part by part (Apple voices, piper, espeak-ng or Edge) and
+                     engine: str = "apple", apple_voice: str = "", piper_model: str = "",
+                     phonon_voice: str = ""):
+    """Make audio part by part (Apple voices, Phonon, piper, espeak-ng or Edge) and
     play each part as soon as it is ready. Made parts stay cached, so Previous
-    and Replay start at once. With the Apple engine, a first part that cannot
+    and Replay start at once. With the Apple and Phonon engines, a first part that cannot
     be made is read directly by `say`."""
     engine = resolve_engine(engine, piper_ready=not IS_MAC and piper_ready(piper_model))
+    # Phonon speaks English only; Hindi text, or no `ptts`, uses the Apple voices.
+    if engine == "phonon" and (has_devanagari(text) or not phonon_binary()):
+        engine = "apple"
     if engine == "say":
         vol = app_volume_percent(load_config().get("APP_VOLUME", "100"))
         play_child(say_args(text, rate, volume=vol))
@@ -1478,6 +1562,15 @@ async def speak_text(text: str, voice: str, rate: str, volume: str, pitch: str,
                 else:
                     break
             raise err
+    elif engine == "phonon":
+        ext = "wav"
+        binary = phonon_binary()
+
+        def voice_for(t, v):
+            return phonon_voice
+
+        async def synth(t, v, r, out):
+            await _run_synth(phonon_synth_args(binary, v, r, t, out), "")
     elif engine == "piper":
         ext = "wav"
 
@@ -1527,6 +1620,7 @@ async def speak_text(text: str, voice: str, rate: str, volume: str, pitch: str,
         return cache_dir_for(t, engine + ":" + v, "", "", "")
 
     voice = voice_for(text, voice)
+    say_voice = voice if engine == "apple" else apple_voice
 
     with open(PID_FILE, "w") as f:
         f.write(str(os.getpid()))
@@ -1680,8 +1774,8 @@ async def speak_text(text: str, voice: str, rate: str, volume: str, pitch: str,
                 if producer.done() or prod["rate"] != r or index > prod["i"]:
                     path = await fetch(index, r)
                     if path is None:
-                        if index == 0 and engine == "apple":
-                            play_child(say_args(text, r, voice, volume=live_volume()))
+                        if index == 0 and engine in ("apple", "phonon"):
+                            play_child(say_args(text, r, say_voice, volume=live_volume()))
                         return
                 else:
                     # The producer is fetching this part at this rate: wait for it.
@@ -1693,8 +1787,8 @@ async def speak_text(text: str, voice: str, rate: str, volume: str, pitch: str,
                         if producer.done() or prod["rate"] != r:
                             path = await fetch(index, r)
                             if path is None:
-                                if index == 0 and engine == "apple":
-                                    play_child(say_args(text, r, voice, volume=live_volume()))
+                                if index == 0 and engine in ("apple", "phonon"):
+                                    play_child(say_args(text, r, say_voice, volume=live_volume()))
                                 return
                             break
                         await asyncio.sleep(0.05)
@@ -1907,7 +2001,7 @@ def main():
         try:
             asyncio.run(speak_text(text, voice, cfg["RATE"], cfg["VOLUME"], cfg["PITCH"],
                                cfg.get("ENGINE", "apple"), cfg.get("APPLE_VOICE", ""),
-                               piper_model_path(cfg)))
+                               piper_model_path(cfg), cfg.get("PHONON_VOICE", "")))
         except Exception:
             sys.exit(0)
         sys.exit(0)

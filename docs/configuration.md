@@ -18,11 +18,12 @@ APPLE_VOICE=""
 
 | Key | Meaning |
 | --- | --- |
-| `ENGINE` | `apple` (the Mac's own voices; `auto` and unknown values mean the same), `edge` (Edge voices only), or `say` (`say` speaks directly, without the cache). |
+| `ENGINE` | `apple` (the Mac's own voices; `auto` and unknown values mean the same), `edge` (Edge voices only), `phonon` ([Phonon 31M](https://huggingface.co/gradium/phonon-31m-en), offline, English, macOS only; needs `uv tool install ptts`), or `say` (`say` speaks directly, without the cache). |
+| `PHONON_VOICE` | Phonon voice name, default `Easton`; `ptts --list-voices` lists them. The model (about 62 MB) and each voice are downloaded on first use. Hindi text, or a missing `ptts`, uses the Apple voices. |
 | `PIPER_MODEL` | Linux only. Path to a piper voice model (`.onnx`). When it is set and `piper` is on PATH, piper speaks; otherwise espeak-ng (or espeak) speaks. |
 | `APPLE_VOICE` | Apple voice, as a `say -v` name or a voice identifier. Empty picks the best installed English voice: Premium, then Enhanced, then the system voice. Devanagari text goes to an installed Hindi voice (such as Lekha) when there is one. |
 | `VOICE` | Edge Read Aloud voice. `edge-tts --list-voices` lists them; Devanagari text switches to `hi-IN-MadhurNeural` on its own. |
-| `RATE` | Rate, `+/-N%`, for every engine; for Apple voices `+0%` is 175 words per minute. `-` and `+` in the overlay move it in 10% steps. |
+| `RATE` | Rate, `+/-N%`, for every engine; for Apple voices `+0%` is 175 words per minute. `-` and `+` in the overlay move it in 10% steps. Phonon stops changing below about `-30%` and above `+30%`. |
 | `VOLUME` | Edge volume, `+/-N%`. |
 | `APP_VOLUME` | Per-app playback volume (`0`–`100`, default `100`). Applied only to Zero Eyes's audio player (`afplay` / Linux player), never Mac system volume. |
 | `PITCH` | Edge pitch, `+/-NHz`. |
@@ -38,7 +39,7 @@ Environment overrides, handy for testing:
 | Variable | Effect |
 | --- | --- |
 | `ZERO_EYES_STATE_DIR` | Put all state somewhere else |
-| `ZERO_EYES_ENGINE` | `apple` / `edge` / `say` |
+| `ZERO_EYES_ENGINE` | `apple` / `edge` / `phonon` / `say` |
 | `ZERO_EYES_VOICE` | Voice |
 | `ZERO_EYES_RATE` | Rate |
 | `ZERO_EYES_APP_VOLUME` | Per-app playback volume (`0`–`100`) |
@@ -82,7 +83,7 @@ History is plain text of what was read. Nothing is uploaded anywhere; delete
 ## Audio
 
 Speech is synthesized part by part to cached files in `cache/` — AAC (`.m4a`)
-made by `say -o` for Apple voices, MP3 for Edge — and played by `/usr/bin/afplay`.
+made by `say -o` for Apple voices, WAV for Phonon, MP3 for Edge — and played by `/usr/bin/afplay`.
 With `ENGINE="say"`, `/usr/bin/say` reads the text directly. On Linux, piper and
 espeak-ng make WAV parts, played by the first of `paplay`, `pw-play`, `ffplay`, `mpv`
 and `aplay` found on PATH; Edge MP3 parts need `ffplay` or `mpv`. Pause and resume are
