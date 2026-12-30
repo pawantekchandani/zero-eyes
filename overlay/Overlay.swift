@@ -388,13 +388,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var latest = PlayerState()
     private var moveObserver: NSObjectProtocol?
     private var expandedViews: [NSView] = []
+    // Previous, play, stop, next: shown in both sizes at the same x.
+    private var transportButtons: [NSButton] = []
     private var collapsed = UserDefaults.standard.bool(forKey: "overlayCollapsed")
     private var permanentlyMinimized = UserDefaults.standard.bool(forKey: "overlayPermanentlyMinimized")
     private let launchedAt = Date()
 
     private let expandedSize = NSSize(width: 436, height: 128)
-    private let collapsedSize = NSSize(width: 96, height: 40)
-    private let playExpandedFrame = NSRect(x: 44, y: 92, width: 28, height: 26)
+    private let collapsedSize = NSSize(width: 184, height: 40)
     private let collapseExpandedFrame = NSRect(x: 364, y: 92, width: 28, height: 26)
     // Top-right corner of the expanded bar; collapsing keeps it in place.
     private var expandedOrigin = NSPoint.zero
@@ -487,7 +488,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                   #selector(previousTapped), frame: NSRect(x: 12, y: top, width: 28, height: 26))
         styleButton(previous, accent: .systemBlue)
         playButton = makeButton("play.fill", "Play or pause",
-                                #selector(playTapped), frame: playExpandedFrame)
+                                #selector(playTapped), frame: NSRect(x: 44, y: top, width: 28, height: 26))
         styleButton(playButton, accent: .systemGreen)
         stopButton = makeButton("stop.fill", "Stop",
                                 #selector(stopTapped), frame: NSRect(x: 76, y: top, width: 28, height: 26))
@@ -603,7 +604,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for view in views {
             effect.addSubview(view)
         }
-        expandedViews = [previous, stopButton, next, muteButton, slower, rateLabel, faster, micButton, dock,
+        transportButtons = [previous, playButton, stopButton, next]
+        expandedViews = [muteButton, slower, rateLabel, faster, micButton, dock,
                          closeButton, logoView, titleLabel, statusLabel, seekSlider,
                          volumeIcon, volumeSlider, volumeLabel]
 
@@ -678,7 +680,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for view in expandedViews {
             view.isHidden = collapsed
         }
-        playButton.isHidden = false
         collapseButton.isHidden = false
 
         let symbol = collapsed ? "chevron.down" : "chevron.up"
@@ -687,13 +688,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         collapseButton.toolTip = label
         collapseButton.setAccessibilityLabel(label)
 
-        if collapsed {
-            playButton.frame = NSRect(x: 16, y: (size.height - 26) / 2, width: 28, height: 26)
-            collapseButton.frame = NSRect(x: 52, y: (size.height - 26) / 2, width: 28, height: 26)
-        } else {
-            playButton.frame = playExpandedFrame
-            collapseButton.frame = collapseExpandedFrame
+        for button in transportButtons {
+            button.frame.origin.y = collapsed ? (size.height - 26) / 2 : collapseExpandedFrame.minY
         }
+        collapseButton.frame = collapsed
+            ? NSRect(x: 144, y: (size.height - 26) / 2, width: 28, height: 26)
+            : collapseExpandedFrame
     }
 
     @objc private func collapseTapped() {
