@@ -66,6 +66,7 @@ printf '%s' '{"cwd":"/tmp","transcript_path":"","session_id":"t","last_assistant
   "claude_code": {
     "mode": "deny",
     "skills": ["builder", "gate", "reviewer"],
+    "titles": ["Code gate"],
     "marker_dir": "~/.zero-eyes/muted"
   }
 }
@@ -73,8 +74,9 @@ printf '%s' '{"cwd":"/tmp","transcript_path":"","session_id":"t","last_assistant
 
 | Field | Meaning |
 | --- | --- |
-| `mode` | `all` (default): every session. `deny`: silent for sessions that loaded one of `skills`. `allow`: speak only those. |
+| `mode` | `all` (default): every session. `deny`: silent for sessions that loaded one of `skills` or match one of `titles`. `allow`: speak only those. |
 | `skills` | Skill names, as loaded by the session — the same signal Claude Code itself uses for roles. |
+| `titles` | What the session title starts with (case-sensitive). It applies from the first answer, before any skill is loaded. |
 | `marker_dir` | If a file named after the session id exists here, that session is silent whatever the mode. |
 
 So "speak only my manager sessions" is:

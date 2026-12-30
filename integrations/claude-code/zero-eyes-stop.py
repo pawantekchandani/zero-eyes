@@ -19,12 +19,14 @@ Which sessions speak is configuration, not code — see docs/apps.md:
       "claude_code": {
         "mode": "all",                  // all | allow | deny  (default: all)
         "skills": ["builder", "gate"],    // role skills, as loaded by the session
+        "titles": ["Code gate"],          // what the session title starts with
         "marker_dir": "~/.zero-eyes/muted"
       }
     }
 
-`mode: deny` stays silent for a session that loaded one of `skills`; `allow`
-speaks only those; `all` speaks everything. A file named after the session id
+`mode: deny` stays silent for a session that loaded one of `skills` or whose
+title starts with one of `titles`; `allow` speaks only those; `all` speaks
+everything. A file named after the session id
 inside `marker_dir` mutes that session whatever the mode. Sub-agent events are
 never spoken.
 """
@@ -75,6 +77,29 @@ def loaded_skills(transcript):
     return found
 
 
+def session_title(transcript):
+    """The session's current title, or "" when it has none."""
+    title = ""
+    if not transcript:
+        return title
+    try:
+        with open(transcript, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if '"custom-title"' not in line:
+                    continue
+                try:
+                    entry = json.loads(line)
+                except ValueError:
+                    continue
+                if entry.get("type") == "custom-title":
+                    value = entry.get("customTitle")
+                    if isinstance(value, str):
+                        title = value
+    except OSError:
+        pass
+    return title
+
+
 def marked(event, block):
     """True when a marker file names this session (scripted mute)."""
     marker_dir = block.get("marker_dir")
@@ -92,9 +117,12 @@ def speaks(event, block):
         return False
     mode = str(block.get("mode", "all")).lower()
     skills = {s for s in block.get("skills") or [] if isinstance(s, str)}
-    if mode not in ("allow", "deny") or not skills:
+    titles = tuple(t for t in block.get("titles") or [] if isinstance(t, str) and t)
+    if mode not in ("allow", "deny") or not (skills or titles):
         return True
-    hit = bool(skills & loaded_skills(event.get("transcript_path") or ""))
+    transcript = event.get("transcript_path") or ""
+    hit = (bool(titles) and session_title(transcript).startswith(titles)
+           or bool(skills & loaded_skills(transcript)))
     return hit if mode == "allow" else not hit
 
 
@@ -111,6 +139,7 @@ def main():
             "speak": speaks(event, block),
             "mode": block.get("mode", "all"),
             "skills": sorted(loaded_skills(event.get("transcript_path") or "")),
+            "title": session_title(event.get("transcript_path") or ""),
         }))
         return 0
 
